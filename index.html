@@ -64,6 +64,12 @@ main{max-width:680px;margin:0 auto;padding:18px 14px 60px}
 .btn-call:hover{background:#239848}
 .btn-parte{background:#B23A3A;color:#fff;border:none;font-size:14px;font-weight:700;padding:11px;border-radius:8px;cursor:pointer;font-family:inherit}
 .btn-parte:hover{background:#c44848}
+.btn-parte.editar{background:#2a2a2a;color:#FAC775;border:1.5px solid #5a4a20}
+.inf-editar{display:block;margin-top:8px;background:#1a1a1a;color:#FAC775;border:1.5px solid #5a4a20;border-radius:8px;padding:7px 12px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit}
+.inf-corr{display:inline-block;margin-top:6px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:#3a3015;color:#FAC775}
+.inf-corr.ok{background:#16351f;color:#8fe0a5}
+.inf-corr.rech{background:#3a1717;color:#ff9a9a}
+.aviso-edit{background:#2a2412;border:1px solid #5a4a20;color:#f3dca0;border-radius:8px;padding:9px 11px;font-size:12.5px;margin:-4px 0 12px;line-height:1.4}
 .btn-parte.completado{background:#2a2a2a;color:#888;cursor:default}
 .btn-reagendar{width:100%;background:#1a1a08;border:1.5px solid #BA7517;color:#FAC775;font-size:13px;font-weight:700;padding:9px;border-radius:8px;cursor:pointer;font-family:inherit}
 .btn-reagendar:hover{background:#3a2a08;color:#fff}
@@ -976,8 +982,19 @@ function cargarInforme(){
     var partes = resp.partes||[];
     if(!partes.length){ lista.innerHTML='<div class="empty"><b>Sin llamadas</b>No hay partes en este periodo.</div>'; return; }
     var resLbl = {cogio:'✓ Cogió', no_cogio:'✗ No cogió', buzon:'📭 Buzón', apagado:'📴 Apagado'};
+    INFORME_PARTES = partes;
     var html = '';
     partes.forEach(function(p){
+      var c = p.correccion, corrTag = '', btnEd = '';
+      if(c && c.estado==='pendiente') corrTag = '<div class="inf-corr">✏️ Corrección enviada · falta que Jon la apruebe</div>';
+      else if(c && c.estado==='aprobado') corrTag = '<div class="inf-corr ok">✏️ Corregido</div>';
+      else if(c && c.estado==='rechazado') corrTag = '<div class="inf-corr rech">⚠ Jon rechazó la corrección'+(c.motivo?': '+escapeHtml(c.motivo):'')+'</div>';
+      else if(p.editadoEn && p.estado_parte==='pendiente') corrTag = '<div class="inf-corr">✏️ Editado</div>';
+      if(p.datos && p.estado_parte==='pendiente') btnEd = '<button class="inf-editar" onclick="abrirCorregirParte(\''+p.id_parte+'\')">✏️ Editar parte</button>';
+      else if(p.datos && p.estado_parte==='aprobado') btnEd = '<button class="inf-editar" onclick="abrirCorregirParte(\''+p.id_parte+'\')">✏️ '+(c && c.estado==='pendiente'?'Cambiar la corrección':'Corregir parte')+'</button>';
+      // Se enseña la versión más nueva (la corrección, si la hay y no se rechazó)
+      var v = (c && c.estado!=='rechazado' && c.datos) ? c.datos : null;
+      if(v){ p = Object.assign({}, p, {resultado:v.resultado, nota_entrenador:v.nota_entrenador}); }
       var hora = (p.creadoEn||'').substring(11,16) || '';
       var fecha = (p.creadoEn||'').substring(0,10) || '';
       html += '<div class="inf-card">'+
@@ -986,6 +1003,7 @@ function cargarInforme(){
           '<div class="inf-nombre">'+escapeHtml(p.lead_nombre)+(p.duo?'<span class="duo-chip">👥 Dúo</span>':'')+'</div>'+
           '<div class="inf-meta">'+fecha+' '+hora+(p.lead_tel?' · '+escapeHtml(p.lead_tel):'')+'</div>'+
           (p.nota_entrenador?'<div class="inf-nota">'+escapeHtml(p.nota_entrenador)+'</div>':'')+
+          corrTag + btnEd +
         '</div>'+
       '</div>';
     });
@@ -1564,7 +1582,9 @@ function tarjeta(L){
   var btnWa = wa ? '<a class="btn-wa" href="'+wa+'" title="Abrir el chat de WhatsApp">💬 WhatsApp</a>' : '';
   var btnParte;
   if(L.con_parte && L.parte_estado==='pendiente'){
-    btnParte = '<button class="btn-parte completado" disabled>✓ Parte enviado</button>';
+    btnParte = (L.parte && L.parte.id)
+      ? '<button class="btn-parte editar" onclick="abrirEditarParte(\''+L.id_asignacion+'\')" title="Jon aún no lo ha visto: puedes cambiarlo">✏️ Editar parte</button>'
+      : '<button class="btn-parte completado" disabled>✓ Parte enviado</button>';
   } else if(L.parte_estado==='rechazado'){
     btnParte = '<button class="btn-parte" onclick="abrirParte(\''+L.id_asignacion+'\')">Corregir parte</button>';
   } else {
@@ -1649,12 +1669,58 @@ function abrirParte(idAsig){
   document.getElementById('modalParte').classList.add('open');
 }
 function cerrarParte(){ document.getElementById('modalParte').classList.remove('open'); PARTE_ACTUAL = {id_asignacion:null, resultado:null, lead:null}; }
-function renderParte(){
+// Cambiar un parte ya enviado: desde la bandeja (Jon aún no lo ha aprobado) o desde
+// el Informe (ya aprobado: le llega a Jon como corrección).
+function abrirEditarParte(idAsig){
+  var L = LEADS.filter(function(x){return x.id_asignacion===idAsig;})[0];
+  if(!L || !L.parte) return;
+  PARTE_ACTUAL = {id_asignacion:idAsig, lead:L, resultado:null, id_parte:L.parte.id, modo:'editar'};
+  renderParte(L.parte);
+  document.getElementById('modalParte').classList.add('open');
+}
+var INFORME_PARTES = [];
+function abrirCorregirParte(idParte){
+  var p = INFORME_PARTES.filter(function(x){return x.id_parte===idParte;})[0];
+  if(!p) return;
+  var corr = p.correccion && p.correccion.estado!=='rechazado' ? p.correccion : null;
+  var datos = corr ? corr.datos : p.datos;
+  if(!datos) return;
+  var modo = (p.estado_parte==='pendiente') ? 'editar' : 'corregir';
+  PARTE_ACTUAL = {id_asignacion:null, lead:{nombre:p.lead_nombre, tel:p.lead_tel}, resultado:null, id_parte:p.id_parte, modo:modo};
+  renderParte(datos);
+  document.getElementById('modalParte').classList.add('open');
+}
+function _rellenarParte(d){
+  var r = d.resultado==='apagado' ? 'ocupado' : d.resultado;
+  var b = document.querySelector('.res-btn[onclick*="\''+r+'\'"]'); if(b) elegirResultado(r, b);
+  document.getElementById('pNota').value = d.nota_entrenador || '';
+  document.getElementById('pEstado').value = d.propuesta_estado || '';
+  document.getElementById('visitaBox').style.display = d.propuesta_estado==='E5' ? 'block' : 'none';
+  document.getElementById('pVisitaFecha').value = d.propuesta_visita_fecha || '';
+  document.getElementById('pVisitaHora').value = d.propuesta_visita_hora || '';
+  var duo = document.getElementById('pDuo'); duo.checked = !!d.duo;
+  var dn = document.getElementById('pDuoNombre'); dn.value = d.duo_nombre || ''; dn.style.display = d.duo ? 'block' : 'none';
+  if(d.propuesta_prox_fecha && (d.propuesta_prox_tipo==='mensaje' || d.propuesta_prox_tipo==='llamada' || !d.propuesta_prox_tipo)){
+    document.getElementById('pProxFecha').value = d.propuesta_prox_fecha;
+    elegirTipoProx(d.propuesta_prox_tipo || 'llamada');
+    if(d.propuesta_prox_tipo!=='mensaje') document.getElementById('pProxHora').value = d.propuesta_prox_hora || '';
+    document.getElementById('pProxNota').value = d.propuesta_prox_nota || '';
+  }
+  if(d.sugerir_wa===true || d.sugerir_wa==='true'){
+    document.getElementById('pSugWa').checked = true;
+    document.getElementById('waBox').style.display = 'block';
+  }
+  document.getElementById('pTextoWa').value = d.texto_wa || '';
+}
+function renderParte(pre){
   var L = PARTE_ACTUAL.lead;
+  var modo = PARTE_ACTUAL.modo || '';
   var body = document.getElementById('modalParteBody');
   body.innerHTML =
-    '<h3>Parte de llamada</h3>'+
+    '<h3>'+(modo==='corregir'?'✏️ Corregir parte':(modo==='editar'?'✏️ Editar parte':'Parte de llamada'))+'</h3>'+
     '<p class="sub-modal">'+escapeHtml(L.nombre||'(sin nombre)')+' · '+escapeHtml(L.tel||'')+'</p>'+
+    (modo==='corregir'?'<div class="aviso-edit">Jon ya aprobó este parte. Cambia lo que haga falta (por ejemplo, si luego te dijo que ya no viene o que no le interesa) y <b>le llegará a Jon como corrección</b> para que la apruebe.<br>Si ya no hay que contactarle, deja "Nada por ahora".</div>':'')+
+    (modo==='editar'?'<div class="aviso-edit">Jon aún no lo ha aprobado: lo que cambies es lo que verá.</div>':'')+
     '<label>¿Qué ha pasado?</label>'+
     '<div class="res-grid">'+
       '<button type="button" class="res-btn" onclick="elegirResultado(\'cogio\',this)">✅ Cogió</button>'+
@@ -1705,13 +1771,14 @@ function renderParte(){
       '<textarea id="pTextoWa" placeholder="Hola Marta, tal como hablamos..."></textarea>'+
     '</div>'+
     '<div class="err" id="parteErr"></div>'+
-    '<button class="btn-enviar" id="parteEnviar" onclick="enviarParte()">Enviar parte a Jon</button>';
+    '<button class="btn-enviar" id="parteEnviar" onclick="enviarParte()">'+(modo==='corregir'?'Enviar corrección a Jon':(modo==='editar'?'Guardar cambios':'Enviar parte a Jon'))+'</button>';
   PROX_TIPO = '';
   document.getElementById('pSugWa').addEventListener('change', function(e){
     document.getElementById('waBox').style.display = e.target.checked ? 'block' : 'none';
     // Si se sugiere WhatsApp, el próximo contacto pasa a ser un mensaje (se puede cambiar)
     if(e.target.checked && PROX_TIPO !== 'mensaje') elegirTipoProx('mensaje');
   });
+  if(pre) _rellenarParte(pre);
 }
 function elegirResultado(r, btn){
   PARTE_ACTUAL.resultado = r;
@@ -1775,6 +1842,7 @@ function enviarParte(){
     return;
   }
   var btn = document.getElementById('parteEnviar');
+  if(PARTE_ACTUAL.id_parte){ _enviarEdicionParte(btn); return; }
   PARTE_ENVIANDO = true;
   btn.disabled=true;btn.textContent='Enviando…';
 
@@ -1821,11 +1889,71 @@ function enviarParte(){
   toast('✓ Parte enviado a Jon');
   _syncParte(params, idAsigEnviada, antes, L0.nombre||L0.tel||'el lead', 0);
 }
+// Lo que se manda de un parte (igual para enviar, editar o corregir)
+function _camposParte(){
+  var proxFecha = document.getElementById('pProxFecha').value;
+  var proxHora = document.getElementById('pProxHora').value;
+  var proxTipo = (proxFecha && PROX_TIPO) ? PROX_TIPO : '';
+  if(!proxTipo){ proxFecha = ''; proxHora = ''; }
+  var duo = document.getElementById('pDuo').checked;
+  return {
+    resultado: PARTE_ACTUAL.resultado,
+    nota_entrenador: document.getElementById('pNota').value.trim(),
+    propuesta_estado: document.getElementById('pEstado').value,
+    propuesta_prox_fecha: proxFecha,
+    propuesta_prox_hora: proxHora,
+    propuesta_prox_tipo: proxTipo,
+    propuesta_prox_nota: proxTipo ? document.getElementById('pProxNota').value.trim() : '',
+    propuesta_visita_fecha: document.getElementById('pVisitaFecha').value,
+    propuesta_visita_hora: document.getElementById('pVisitaHora').value,
+    sugerir_wa: document.getElementById('pSugWa').checked ? 'true' : 'false',
+    texto_wa: document.getElementById('pTextoWa').value.trim(),
+    duo: duo ? '1' : '',
+    duo_nombre: duo ? document.getElementById('pDuoNombre').value.trim() : ''
+  };
+}
+function _enviarEdicionParte(btn){
+  var err = document.getElementById('parteErr');
+  var modo = PARTE_ACTUAL.modo, idAsig = PARTE_ACTUAL.id_asignacion;
+  var c = _camposParte();
+  var params = {action:'editar_parte', id_parte:PARTE_ACTUAL.id_parte, id_entrenador:SESSION.id, pin:SESSION.pin||''};
+  Object.keys(c).forEach(function(k){ params[k] = c[k]; });
+  PARTE_ENVIANDO = true;
+  btn.disabled = true; btn.textContent = 'Guardando…';
+  jsonp(params, function(r){
+    PARTE_ENVIANDO = false;
+    btn.disabled = false; btn.textContent = modo==='corregir' ? 'Enviar corrección a Jon' : 'Guardar cambios';
+    if(!r || !r.ok){
+      err.textContent = 'No se ha podido guardar: '+((r && r.error) || 'sin conexión')+'. Vuelve a intentarlo.';
+      return;
+    }
+    // Lo guardado se queda en la tarjeta para poder volver a editarlo
+    if(idAsig) LEADS.forEach(function(L){ if(L.id_asignacion===idAsig && L.parte){ Object.keys(c).forEach(function(k){ L.parte[k] = c[k]; }); L.parte.duo = c.duo==='1'; L.parte.sugerir_wa = c.sugerir_wa==='true'; } });
+    _cacheGuardar();
+    cerrarParte();
+    if(r.modo==='correccion') toast('✓ Corrección enviada a Jon. Cuando la apruebe, se cambia la ficha.');
+    else toast('✓ Parte cambiado. Jon verá la versión nueva.');
+    renderBandeja();
+    var inf = document.getElementById('informeList');
+    if(inf && inf.offsetParent !== null) cargarInforme();
+  });
+}
 function _syncParte(params, idAsig, antes, nombre, vez){
   jsonp(params, function(r){
     var reintentar = r && (r.error==='red' || r.error==='timeout' || r.error==='ocupado') && vez < 1;
     if(!reintentar) _pendiente(idAsig, null);
-    if(r && r.ok) return;
+    if(r && r.ok){
+      // Ya tiene id: desde ahora se puede editar mientras Jon no lo apruebe
+      if(r.id_parte){
+        var d = {id:r.id_parte};
+        ['resultado','nota_entrenador','propuesta_estado','propuesta_prox_fecha','propuesta_prox_hora','propuesta_prox_tipo','propuesta_prox_nota','propuesta_visita_fecha','propuesta_visita_hora','texto_wa','duo_nombre'].forEach(function(k){ d[k] = params[k] || ''; });
+        if(d.resultado==='ocupado') d.resultado = 'apagado';
+        d.duo = params.duo==='1'; d.sugerir_wa = params.sugerir_wa==='true';
+        LEADS.forEach(function(L){ if(L.id_asignacion===idAsig && L.con_parte && L.parte_estado==='pendiente') L.parte = d; });
+        _cacheGuardar(); renderBandeja();
+      }
+      return;
+    }
     if(reintentar){
       setTimeout(function(){ _syncParte(params, idAsig, antes, nombre, vez+1); }, 4000);
       return;
