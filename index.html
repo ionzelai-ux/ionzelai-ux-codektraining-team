@@ -1058,9 +1058,13 @@ function _filtrarPorBuscador(L, q){
 
 // Dentro de cada día: primero los que entraron más recientemente (más
 // probabilidad de contratar). Empate: nombre.
+// Lo que entró más nuevo, arriba: primero por día de entrada y, dentro del mismo día,
+// por la hora exacta a la que entró (lead_creado, Apps Script v34).
 function _porEntradaDesc(a, b){
   var fa = (a.fecha_gestion||'').slice(0,10), fb = (b.fecha_gestion||'').slice(0,10);
   if(fa !== fb) return fa < fb ? 1 : -1;
+  var ca = String(a.lead_creado||''), cb = String(b.lead_creado||'');
+  if(ca !== cb) return ca < cb ? 1 : -1;
   return (a.nombre||'').localeCompare(b.nombre||'');
 }
 
